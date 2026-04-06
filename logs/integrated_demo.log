@@ -1,0 +1,118 @@
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:91 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:92 - 日志系统初始化完成
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:93 - 日志文件: logs\integrated_demo.log
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:94 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:98 - 开始模拟训练流程...
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:124 - 
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:125 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:126 - Epoch 1/10
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:127 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:137 - [Epoch 1] 训练指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:140 -   loss: 0.750000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:152 - [Epoch 1] 验证指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   loss: 0.800000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   OA: 0.625000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:167 - [Epoch 1] 学习率: 0.00095000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:124 - 
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:125 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:126 - Epoch 2/10
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:127 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:137 - [Epoch 2] 训练指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:140 -   loss: 0.700000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:152 - [Epoch 2] 验证指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   loss: 0.750000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   OA: 0.650000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:167 - [Epoch 2] 学习率: 0.00090250
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:124 - 
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:125 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:126 - Epoch 3/10
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:127 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:137 - [Epoch 3] 训练指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:140 -   loss: 0.650000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:152 - [Epoch 3] 验证指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   loss: 0.700000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   OA: 0.675000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:167 - [Epoch 3] 学习率: 0.00085737
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:124 - 
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:125 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:126 - Epoch 4/10
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:127 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:137 - [Epoch 4] 训练指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:140 -   loss: 0.600000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:152 - [Epoch 4] 验证指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   loss: 0.650000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   OA: 0.700000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:167 - [Epoch 4] 学习率: 0.00081451
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:124 - 
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:125 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:126 - Epoch 5/10
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:127 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:137 - [Epoch 5] 训练指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:140 -   loss: 0.550000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:152 - [Epoch 5] 验证指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   loss: 0.600000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   OA: 0.725000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:167 - [Epoch 5] 学习率: 0.00077378
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:124 - 
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:125 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:126 - Epoch 6/10
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:127 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:137 - [Epoch 6] 训练指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:140 -   loss: 0.500000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:152 - [Epoch 6] 验证指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   loss: 0.550000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   OA: 0.750000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:167 - [Epoch 6] 学习率: 0.00073509
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:124 - 
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:125 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:126 - Epoch 7/10
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:127 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:137 - [Epoch 7] 训练指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:140 -   loss: 0.450000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:152 - [Epoch 7] 验证指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   loss: 0.500000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   OA: 0.775000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:167 - [Epoch 7] 学习率: 0.00069834
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:124 - 
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:125 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:126 - Epoch 8/10
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:127 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:137 - [Epoch 8] 训练指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:140 -   loss: 0.400000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:152 - [Epoch 8] 验证指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   loss: 0.450000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   OA: 0.800000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:167 - [Epoch 8] 学习率: 0.00066342
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:124 - 
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:125 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:126 - Epoch 9/10
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:127 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:137 - [Epoch 9] 训练指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:140 -   loss: 0.350000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:152 - [Epoch 9] 验证指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   loss: 0.400000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   OA: 0.825000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:167 - [Epoch 9] 学习率: 0.00063025
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:124 - 
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:125 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:126 - Epoch 10/10
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:127 - ============================================================
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:137 - [Epoch 10] 训练指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:140 -   loss: 0.300000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:152 - [Epoch 10] 验证指标:
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   loss: 0.350000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:155 -   OA: 0.850000
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:167 - [Epoch 10] 学习率: 0.00059874
+2026-01-25 11:25:48 - AG_S2CNN_Training - INFO - logger.py:98 - 生成可视化图表...
+2026-01-25 11:25:49 - AG_S2CNN_Training - INFO - logger.py:205 - 
+2026-01-25 11:25:49 - AG_S2CNN_Training - INFO - logger.py:206 - ============================================================
+2026-01-25 11:25:49 - AG_S2CNN_Training - INFO - logger.py:207 - 训练完成
+2026-01-25 11:25:49 - AG_S2CNN_Training - INFO - logger.py:208 -   总 Epochs: 10
+2026-01-25 11:25:49 - AG_S2CNN_Training - INFO - logger.py:209 -   最佳指标:
+2026-01-25 11:25:49 - AG_S2CNN_Training - INFO - logger.py:212 -     OA: 0.850000
+2026-01-25 11:25:49 - AG_S2CNN_Training - INFO - logger.py:212 -     final_loss: 0.300000
+2026-01-25 11:25:49 - AG_S2CNN_Training - INFO - logger.py:215 - ============================================================
+2026-01-25 11:25:49 - AG_S2CNN_Training - INFO - logger.py:284 - 
+2026-01-25 11:25:49 - AG_S2CNN_Training - INFO - logger.py:285 - ============================================================
+2026-01-25 11:25:49 - AG_S2CNN_Training - INFO - logger.py:286 - 日志记录器关闭
+2026-01-25 11:25:49 - AG_S2CNN_Training - INFO - logger.py:287 - ============================================================
