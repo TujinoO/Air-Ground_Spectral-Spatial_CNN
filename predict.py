@@ -3,10 +3,37 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader
 from tqdm import tqdm
+from typing import Optional, Tuple
 
 from models.ag_s2cnn import AG_S2CNN
 from utils.dataset import HyperspectralDataset, save_geotiff, _load_raster_array
 from config import Config
+
+
+def _apply_tta_mode(x: torch.Tensor, mode: str) -> torch.Tensor:
+    if mode == 'flip_h':
+        return torch.flip(x, dims=[-1])
+    if mode == 'flip_v':
+        return torch.flip(x, dims=[-2])
+    if mode == 'flip_hv':
+        return torch.flip(x, dims=[-1, -2])
+    return x
+
+
+def _forward_with_tta(
+    model: torch.nn.Module,
+    x_sat: torch.Tensor,
+    x_ref: torch.Tensor,
+    tta: bool = False,
+    tta_modes: Optional[Tuple[str, ...]] = None
+) -> torch.Tensor:
+    if not tta:
+        return model(x_sat, x_ref)
+    modes = tta_modes if tta_modes is not None else ('none', 'flip_h', 'flip_v', 'flip_hv')
+    logits_all = []
+    for mode in modes:
+        logits_all.append(model(_apply_tta_mode(x_sat, mode), x_ref))
+    return torch.stack(logits_all, dim=0).mean(dim=0)
 
 
 def get_device(use_cuda: bool = True, gpu_id: int = 0) -> torch.device:
@@ -94,7 +121,8 @@ def _build_target_gsrsl(gsrsl_raw: dict, schema: dict, num_bands: int) -> dict:
 
 
 def _infer_prediction_maps(model: torch.nn.Module, dataset: HyperspectralDataset, device: torch.device,
-                           batch_size: int, num_workers: int, image_shape: tuple, rich_class_index: int = 1):
+                           batch_size: int, num_workers: int, image_shape: tuple, rich_class_index: int = 1,
+                           threshold: float = 0.5, tta: bool = False, tta_modes: Optional[Tuple[str, ...]] = None):
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers)
     h, w = image_shape
     pred_map = np.full((h, w), -1, dtype=np.int32)
@@ -106,11 +134,17 @@ def _infer_prediction_maps(model: torch.nn.Module, dataset: HyperspectralDataset
     with torch.no_grad():
         for x_sat, x_ref, _ in tqdm(loader, desc='空间推理'):
             with torch.amp.autocast(device_type='cuda', enabled=(device.type == 'cuda')):
-                outputs = model(x_sat.to(device), x_ref.to(device))
+                outputs = _forward_with_tta(
+                    model,
+                    x_sat.to(device),
+                    x_ref.to(device),
+                    tta=tta,
+                    tta_modes=tta_modes
+                )
                 
             if outputs.size(1) == 1:
                 probs = torch.sigmoid(outputs).cpu().numpy().squeeze(axis=1)
-                pred = (probs > 0.5).astype(np.int32)
+                pred = (probs > float(threshold)).astype(np.int32)
                 conf = probs
                 rich_prob = probs
                 activations = probs
@@ -169,6 +203,8 @@ def main(args=None):
     parser.add_argument('--predict-image', type=str, required=True)
     parser.add_argument('--predict-output-dir', type=str, default=None)
     parser.add_argument('--gpu', type=int, default=None)
+    parser.add_argument('--tta', action='store_true', help='推理时启用 TTA')
+    parser.add_argument('--prob-threshold', type=float, default=None, help='二分类阈值（默认取配置文件 visualization.probability_threshold）')
 
     if args is None:
         args = parser.parse_args()
@@ -230,6 +266,9 @@ def main(args=None):
     dense_stride = int(vis_cfg.get('dense_stride', 1))
     dense_batch_size = int(vis_cfg.get('dense_batch_size', 64))
     dense_num_workers = int(vis_cfg.get('dense_num_workers', 0))
+    infer_threshold = float(args.prob_threshold) if args.prob_threshold is not None else float(vis_cfg.get('probability_threshold', 0.5))
+    infer_tta = bool(args.tta or vis_cfg.get('tta_enabled', False))
+    infer_tta_modes = tuple(vis_cfg.get('tta_modes')) if isinstance(vis_cfg.get('tta_modes', None), (list, tuple)) and len(vis_cfg.get('tta_modes')) > 0 else None
 
     image_h, image_w = image_cube.shape[:2]
     dense_samples = _build_dense_samples(image_h, image_w, dense_stride, label=0)
@@ -252,7 +291,10 @@ def main(args=None):
         batch_size=dense_batch_size,
         num_workers=dense_num_workers,
         image_shape=(image_h, image_w),
-        rich_class_index=1
+        rich_class_index=1,
+        threshold=infer_threshold,
+        tta=infer_tta,
+        tta_modes=infer_tta_modes
     )
 
     dense_pred_map_filled = dense_pred_map.copy()
@@ -322,9 +364,10 @@ def main(args=None):
         visualizer.plot_prediction_overlay(
             gray_image=gray_image,
             probability_map=rich_prob_for_visual,
-            threshold=float(vis_cfg.get('probability_threshold', 0.6)),
+            threshold=infer_threshold,
             save_name='ore_potential_overlay.png',
-            title='高置信度靶区叠加图'
+            title='高置信度靶区叠加图',
+            overlay_layer_save_name='ore_potential_overlay_layer.png'
         )
         visualizer.close_all()
     except Exception as e:

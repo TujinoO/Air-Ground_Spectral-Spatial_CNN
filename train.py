@@ -65,6 +65,62 @@ def _compute_binary_enhanced_loss(
     return total_loss, stats
 
 
+def _binary_focal_loss(
+    logits: torch.Tensor,
+    targets: torch.Tensor,
+    gamma: float = 2.0,
+    alpha: float = 0.35
+) -> torch.Tensor:
+    targets = targets.float()
+    bce = F.binary_cross_entropy_with_logits(logits, targets, reduction='none')
+    probs = torch.sigmoid(logits)
+    p_t = probs * targets + (1.0 - probs) * (1.0 - targets)
+    alpha_t = alpha * targets + (1.0 - alpha) * (1.0 - targets)
+    mod = (1.0 - p_t).pow(gamma)
+    return (alpha_t * mod * bce).mean()
+
+
+def _binary_tversky_loss(
+    logits: torch.Tensor,
+    targets: torch.Tensor,
+    alpha: float = 0.3,
+    beta: float = 0.7
+) -> torch.Tensor:
+    probs = torch.sigmoid(logits)
+    targets = targets.float()
+    tp = (probs * targets).sum()
+    fp = (probs * (1.0 - targets)).sum()
+    fn = ((1.0 - probs) * targets).sum()
+    tversky = (tp + 1e-8) / (tp + alpha * fp + beta * fn + 1e-8)
+    return 1.0 - tversky
+
+
+def _apply_tta_mode(x: torch.Tensor, mode: str) -> torch.Tensor:
+    if mode == 'flip_h':
+        return torch.flip(x, dims=[-1])
+    if mode == 'flip_v':
+        return torch.flip(x, dims=[-2])
+    if mode == 'flip_hv':
+        return torch.flip(x, dims=[-1, -2])
+    return x
+
+
+def _forward_with_tta(
+    model: nn.Module,
+    x_sat: torch.Tensor,
+    x_ref: torch.Tensor,
+    tta: bool = False,
+    tta_modes: Optional[Tuple[str, ...]] = None
+) -> torch.Tensor:
+    if not tta:
+        return model(x_sat, x_ref)
+    modes = tta_modes if tta_modes is not None else ('none', 'flip_h', 'flip_v', 'flip_hv')
+    logits_all = []
+    for mode in modes:
+        logits_all.append(model(_apply_tta_mode(x_sat, mode), x_ref))
+    return torch.stack(logits_all, dim=0).mean(dim=0)
+
+
 def train_one_epoch(
     model: nn.Module,
     dataloader: DataLoader,
@@ -72,8 +128,11 @@ def train_one_epoch(
     optimizer: torch.optim.Optimizer,
     device: torch.device,
     epoch: int,
-    loss_config: Optional[Dict[str, float]] = None
-) -> Tuple[float, Dict[str, float]]:
+    loss_config: Optional[Dict[str, float]] = None,
+    boost: bool = False,
+    boost_cfg: Optional[Dict[str, float]] = None,
+    ema_state: Optional[Dict[str, torch.Tensor]] = None
+) -> Tuple[float, Dict[str, float], Optional[Dict[str, torch.Tensor]]]:
     """
     训练一个 epoch
     
@@ -94,10 +153,13 @@ def train_one_epoch(
     model.train()
     if loss_config is None:
         loss_config = {}
+    if boost_cfg is None:
+        boost_cfg = {}
     hnm_ratio = float(loss_config.get('hnm_ratio', 1.0))
     hnm_weight = float(loss_config.get('hnm_weight', 0.5))
     separation_weight = float(loss_config.get('separation_weight', 0.5))
     separation_margin = float(loss_config.get('separation_margin', 0.1))
+    ema_decay = float(boost_cfg.get('ema_decay', 0.999))
     
     total_loss = 0.0
     all_predictions = []
@@ -116,7 +178,35 @@ def train_one_epoch(
                 # 将数据移动到设备
                 x_sat = x_sat.to(device)
                 x_ref = x_ref.to(device)
-                targets = targets.to(device)
+                targets = targets.float().to(device)
+
+                if boost:
+                    targets = targets.view(-1)
+                    mixup_alpha = float(boost_cfg.get('mixup_alpha', 0.2))
+                    mixup_prob = float(boost_cfg.get('mixup_prob', 0.6))
+                    if mixup_alpha > 0 and np.random.rand() < mixup_prob:
+                        lam = float(np.random.beta(mixup_alpha, mixup_alpha))
+                        perm = torch.randperm(x_sat.size(0), device=x_sat.device)
+                        x_sat = lam * x_sat + (1.0 - lam) * x_sat[perm]
+                        x_ref = lam * x_ref + (1.0 - lam) * x_ref[perm]
+                        targets = lam * targets + (1.0 - lam) * targets[perm]
+
+                    cutmix_prob = float(boost_cfg.get('cutmix_prob', 0.2))
+                    if cutmix_prob > 0 and np.random.rand() < cutmix_prob and x_sat.size(0) > 1:
+                        perm = torch.randperm(x_sat.size(0), device=x_sat.device)
+                        _, _, _, h, w = x_sat.shape
+                        ratio = float(np.random.uniform(0.25, 0.5))
+                        cut_w = max(1, int(w * ratio))
+                        cut_h = max(1, int(h * ratio))
+                        cx = int(np.random.randint(0, w))
+                        cy = int(np.random.randint(0, h))
+                        x1 = max(0, cx - cut_w // 2)
+                        y1 = max(0, cy - cut_h // 2)
+                        x2 = min(w, x1 + cut_w)
+                        y2 = min(h, y1 + cut_h)
+                        x_sat[:, :, :, y1:y2, x1:x2] = x_sat[perm, :, :, y1:y2, x1:x2]
+                        lam_adj = 1.0 - float((x2 - x1) * (y2 - y1)) / float(max(1, w * h))
+                        targets = lam_adj * targets + (1.0 - lam_adj) * targets[perm]
                 
                 # 前向传播 (使用 AMP)
                 optimizer.zero_grad()
@@ -134,6 +224,26 @@ def train_one_epoch(
                             separation_weight=separation_weight,
                             separation_margin=separation_margin
                         )
+                        if boost:
+                            logits_vec = outputs.view(-1)
+                            targets_vec = targets.float().view(-1)
+                            focal_loss = _binary_focal_loss(
+                                logits=logits_vec,
+                                targets=targets_vec,
+                                gamma=float(boost_cfg.get('focal_gamma', 2.0)),
+                                alpha=float(boost_cfg.get('focal_alpha', 0.35))
+                            )
+                            tversky_loss = _binary_tversky_loss(
+                                logits=logits_vec,
+                                targets=targets_vec,
+                                alpha=float(boost_cfg.get('tversky_alpha', 0.3)),
+                                beta=float(boost_cfg.get('tversky_beta', 0.7))
+                            )
+                            loss = (
+                                loss
+                                + float(boost_cfg.get('focal_weight', 0.35)) * focal_loss
+                                + float(boost_cfg.get('tversky_weight', 0.30)) * tversky_loss
+                            )
                     else:
                         loss = criterion(outputs, targets)
                     
@@ -152,6 +262,18 @@ def train_one_epoch(
                 else:
                     loss.backward()
                     optimizer.step()
+
+                if boost:
+                    state_now = model.state_dict()
+                    if ema_state is None:
+                        ema_state = {k: v.detach().cpu().clone() for k, v in state_now.items()}
+                    else:
+                        for k, v in state_now.items():
+                            v_cpu = v.detach().cpu()
+                            if torch.is_floating_point(v_cpu):
+                                ema_state[k].mul_(ema_decay).add_(v_cpu, alpha=(1.0 - ema_decay))
+                            else:
+                                ema_state[k] = v_cpu.clone()
                 
                 # 记录损失
                 total_loss += loss.item()
@@ -212,7 +334,7 @@ def train_one_epoch(
         'accuracy': np.mean(all_predictions == all_targets)
     }
     
-    return avg_loss, metrics
+    return avg_loss, metrics, ema_state
 
 
 def validate(
@@ -222,7 +344,10 @@ def validate(
     device: torch.device,
     metrics_calculator: MetricsCalculator,
     epoch: int,
-    loss_config: Optional[Dict[str, float]] = None
+    loss_config: Optional[Dict[str, float]] = None,
+    threshold: float = 0.5,
+    tta: bool = False,
+    tta_modes: Optional[Tuple[str, ...]] = None
 ) -> Tuple[float, Dict[str, float]]:
     """
     验证模型
@@ -254,7 +379,7 @@ def validate(
                     
                     # 前向传播 (使用 AMP)
                     with torch.amp.autocast(device_type='cuda', enabled=(device.type == 'cuda')):
-                        outputs = model(x_sat, x_ref)
+                        outputs = _forward_with_tta(model, x_sat, x_ref, tta=tta, tta_modes=tta_modes)
                         
                         # 计算损失
                         if outputs.size(1) == 1:
@@ -276,7 +401,7 @@ def validate(
                     # 记录预测结果
                     if outputs.size(1) == 1:
                         probs = torch.sigmoid(outputs)
-                        predicted = (probs > 0.5).int().squeeze()
+                        predicted = (probs > float(threshold)).int().squeeze()
                         
                         # 处理标量张量和一维张量的情况
                         prob_numpy = probs.squeeze().cpu().numpy()
@@ -771,7 +896,10 @@ def _infer_prediction_maps(
     batch_size: int,
     num_workers: int,
     image_shape: Tuple[int, int],
-    rich_class_index: int = 0
+    rich_class_index: int = 0,
+    threshold: float = 0.5,
+    tta: bool = False,
+    tta_modes: Optional[Tuple[str, ...]] = None
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=num_workers)
     h, w = image_shape
@@ -787,12 +915,17 @@ def _infer_prediction_maps(
     with torch.no_grad():
         for x_sat, x_ref, _ in tqdm(loader, desc='空间推理'):
             with torch.amp.autocast(device_type='cuda', enabled=(device.type == 'cuda')):
-                outputs = model(x_sat.to(device), x_ref.to(device))
+                outputs = _forward_with_tta(
+                    model,
+                    x_sat.to(device),
+                    x_ref.to(device),
+                    tta=tta,
+                    tta_modes=tta_modes
+                )
                 
             if outputs.size(1) == 1:
                 probs = torch.sigmoid(outputs).cpu().numpy().squeeze(axis=1)
-                # 降低硬分类阈值从 0.5 到 0.5，恢复正常阈值以防止全图高亮
-                pred = (probs > 0.5).astype(np.int32)
+                pred = (probs > float(threshold)).astype(np.int32)
                 conf = probs
                 rich_prob = probs
                 activations = probs  # 在二分类中，直接用置信度作为激活强度
@@ -856,6 +989,14 @@ def main(args=None):
     parser.add_argument('--lr', type=float, default=None)
     parser.add_argument('--output-dir', type=str, default=None)
     parser.add_argument('--seed', type=int, default=42)
+    parser.add_argument('--boost', action='store_true', help='启用 AG-S2CNN 强化训练包（组合损失+Mixup/CutMix+EMA/SWA+CosineLR）')
+    parser.add_argument('--boost-ema', type=int, choices=[0, 1], default=None)
+    parser.add_argument('--boost-swa', type=int, choices=[0, 1], default=None)
+    parser.add_argument('--boost-mixup', type=int, choices=[0, 1], default=None)
+    parser.add_argument('--boost-cutmix', type=int, choices=[0, 1], default=None)
+    parser.add_argument('--boost-cosine-lr', type=int, choices=[0, 1], default=None)
+    parser.add_argument('--tta', action='store_true', help='在验证/测试/密集预测时启用 TTA')
+    parser.add_argument('--infer-threshold', type=float, default=None, help='二分类预测阈值，默认沿用配置')
 
     if args is None:
         args = parser.parse_args()
@@ -877,6 +1018,25 @@ def main(args=None):
         config.config['training']['learning_rate'] = args.lr
     if args.output_dir is not None:
         config.config['data']['output_dir'] = args.output_dir
+    config.config.setdefault('training', {})
+    config.config['training'].setdefault('boost', {})
+    if args.boost:
+        config.config['training']['boost']['enabled'] = True
+    if args.boost_ema is not None:
+        config.config['training']['boost']['use_ema'] = bool(args.boost_ema)
+    if args.boost_swa is not None:
+        config.config['training']['boost']['use_swa'] = bool(args.boost_swa)
+    if args.boost_mixup is not None:
+        config.config['training']['boost']['use_mixup'] = bool(args.boost_mixup)
+    if args.boost_cutmix is not None:
+        config.config['training']['boost']['use_cutmix'] = bool(args.boost_cutmix)
+    if args.boost_cosine_lr is not None:
+        config.config['training']['boost']['use_cosine_lr'] = bool(args.boost_cosine_lr)
+    config.config.setdefault('visualization', {})
+    if args.tta:
+        config.config['visualization']['tta_enabled'] = True
+    if args.infer_threshold is not None:
+        config.config['visualization']['probability_threshold'] = float(args.infer_threshold)
 
     device = get_device(
         use_cuda=config.get('device.use_cuda', True),
@@ -1034,6 +1194,26 @@ def main(args=None):
         f"separation_weight={loss_config['separation_weight']}, "
         f"separation_margin={loss_config['separation_margin']}"
     )
+    boost_cfg = dict(config.get('training.boost', {}) or {})
+    boost_enabled = bool(boost_cfg.get('enabled', False))
+    boost_cfg.setdefault('use_ema', True)
+    boost_cfg.setdefault('use_swa', True)
+    boost_cfg.setdefault('use_mixup', True)
+    boost_cfg.setdefault('use_cutmix', True)
+    boost_cfg.setdefault('use_cosine_lr', True)
+    eval_threshold = float(boost_cfg.get('eval_threshold', 0.5))
+    eval_tta = bool(boost_cfg.get('eval_tta', config.get('visualization.tta_enabled', False)))
+    raw_tta_modes = boost_cfg.get('tta_modes', None)
+    eval_tta_modes = tuple(raw_tta_modes) if isinstance(raw_tta_modes, (list, tuple)) and len(raw_tta_modes) > 0 else None
+    if boost_enabled:
+        print(
+            "Boost配置: "
+            f"ema={int(bool(boost_cfg.get('use_ema', True)))}, "
+            f"swa={int(bool(boost_cfg.get('use_swa', True)))}, "
+            f"mixup={int(bool(boost_cfg.get('use_mixup', True)))}, "
+            f"cutmix={int(bool(boost_cfg.get('use_cutmix', True)))}, "
+            f"cosine_lr={int(bool(boost_cfg.get('use_cosine_lr', True)))}"
+        )
 
     metrics_calculator = MetricsCalculator(num_classes=1)
 
@@ -1042,16 +1222,33 @@ def main(args=None):
             raise ValueError(f"{args.mode} 模式需要 --checkpoint")
         load_checkpoint(args.checkpoint, model, device=device)
         target_loader = val_loader if args.mode == 'validate' else test_loader
-        loss, metrics = validate(model, target_loader, criterion, device, metrics_calculator, epoch=0, loss_config=loss_config)
+        loss, metrics = validate(
+            model,
+            target_loader,
+            criterion,
+            device,
+            metrics_calculator,
+            epoch=0,
+            loss_config=loss_config,
+            threshold=eval_threshold,
+            tta=eval_tta,
+            tta_modes=eval_tta_modes
+        )
         model.eval()
         mode_true = []
         mode_pred = []
         with torch.no_grad():
             for x_sat, x_ref, targets in target_loader:
-                outputs = model(x_sat.to(device), x_ref.to(device))
+                outputs = _forward_with_tta(
+                    model,
+                    x_sat.to(device),
+                    x_ref.to(device),
+                    tta=eval_tta,
+                    tta_modes=eval_tta_modes
+                )
                 if outputs.size(1) == 1:
                     probs = torch.sigmoid(outputs)
-                    predicted = (probs > 0.5).int().squeeze().cpu().numpy()
+                    predicted = (probs > eval_threshold).int().squeeze().cpu().numpy()
                 else:
                     predicted = torch.argmax(outputs, dim=1).cpu().numpy()
                 mode_pred.extend(predicted.tolist())
@@ -1064,18 +1261,34 @@ def main(args=None):
         print(f"{args.mode} Loss: {loss:.4f}, OA: {metrics['OA']:.4f}, Kappa: {metrics['Kappa']:.4f}")
         return
 
-    optimizer = torch.optim.Adam(
-        model.parameters(),
-        lr=config.get('training.learning_rate', 1e-3),
-        weight_decay=config.get('training.weight_decay', 0.016),
-        betas=(0.99, 0.999),
-        eps=0.001
-    )
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-        optimizer,
-        T_max=config.get('training.num_epochs', 100),
-        eta_min=1e-6
-    )
+    if boost_enabled:
+        optimizer = torch.optim.AdamW(
+            model.parameters(),
+            lr=config.get('training.learning_rate', 1e-3),
+            weight_decay=config.get('training.weight_decay', 0.016)
+        )
+    else:
+        optimizer = torch.optim.Adam(
+            model.parameters(),
+            lr=config.get('training.learning_rate', 1e-3),
+            weight_decay=config.get('training.weight_decay', 0.016),
+            betas=(0.99, 0.999),
+            eps=0.001
+        )
+    scheduler = None
+    if boost_enabled:
+        if bool(boost_cfg.get('use_cosine_lr', True)):
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+                optimizer,
+                T_max=config.get('training.num_epochs', 100),
+                eta_min=float(config.get('training.learning_rate', 1e-3)) * float(boost_cfg.get('eta_min_ratio', 0.05))
+            )
+    else:
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer,
+            T_max=config.get('training.num_epochs', 100),
+            eta_min=1e-6
+        )
     early_stopping = EarlyStopping(
         patience=config.get('training.early_stopping_patience', 20),
         mode='max'
@@ -1094,17 +1307,49 @@ def main(args=None):
     train_losses = []
     val_losses = []
     learning_rates = []
+    ema_state: Optional[Dict[str, torch.Tensor]] = None
+    last_states = []
+    swa_keep = max(2, int(boost_cfg.get('swa_keep', 5)))
 
     try:
         for epoch in range(start_epoch, num_epochs + 1):
-            train_loss, train_metrics = train_one_epoch(
-                model, train_loader, criterion, optimizer, device, epoch, loss_config=loss_config
+            train_loss, train_metrics, ema_state = train_one_epoch(
+                model,
+                train_loader,
+                criterion,
+                optimizer,
+                device,
+                epoch,
+                loss_config=loss_config,
+                boost=boost_enabled,
+                boost_cfg=boost_cfg,
+                ema_state=ema_state
             )
+            restore_state = None
+            if boost_enabled and bool(boost_cfg.get('use_ema', True)) and ema_state is not None:
+                restore_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+                model.load_state_dict({k: v.to(device) for k, v in ema_state.items()})
             val_loss, val_metrics = validate(
-                model, val_loader, criterion, device, metrics_calculator, epoch, loss_config=loss_config
+                model,
+                val_loader,
+                criterion,
+                device,
+                metrics_calculator,
+                epoch,
+                loss_config=loss_config,
+                threshold=eval_threshold,
+                tta=eval_tta,
+                tta_modes=eval_tta_modes
             )
-            current_lr = scheduler.get_last_lr()[0]
-            scheduler.step()
+            if restore_state is not None:
+                model.load_state_dict(restore_state)
+            current_lr = optimizer.param_groups[0]['lr']
+            if scheduler is not None:
+                scheduler.step()
+            if boost_enabled and bool(boost_cfg.get('use_swa', True)):
+                last_states.append({k: v.detach().cpu().clone() for k, v in model.state_dict().items()})
+                if len(last_states) > swa_keep:
+                    last_states.pop(0)
             train_losses.append(train_loss)
             val_losses.append(val_loss)
             learning_rates.append(current_lr)
@@ -1118,6 +1363,10 @@ def main(args=None):
             current_score = float(val_metrics.get('AUC', val_metrics.get('F1_macro', val_metrics['OA'])))
             if current_score > best_val_score:
                 best_val_score = current_score
+                save_restore_state = None
+                if boost_enabled and bool(boost_cfg.get('use_ema', True)) and ema_state is not None:
+                    save_restore_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+                    model.load_state_dict({k: v.to(device) for k, v in ema_state.items()})
                 save_checkpoint(
                     model,
                     optimizer,
@@ -1127,6 +1376,8 @@ def main(args=None):
                     config,
                     os.path.join(checkpoint_dir, 'best_model.pth')
                 )
+                if save_restore_state is not None:
+                    model.load_state_dict(save_restore_state)
             if early_stopping(current_score, epoch):
                 print(f"早停触发: 连续 {early_stopping.patience} 个 epoch 无提升. 最佳 epoch 为: {early_stopping.best_epoch}")
                 break
@@ -1146,8 +1397,24 @@ def main(args=None):
     best_model_path = os.path.join(checkpoint_dir, 'best_model.pth')
     if os.path.exists(best_model_path):
         load_checkpoint(best_model_path, model, device=device)
+    elif boost_enabled and bool(boost_cfg.get('use_swa', True)) and len(last_states) >= 2:
+        avg_state = {}
+        for k in last_states[0].keys():
+            avg_state[k] = torch.stack([s[k] for s in last_states], dim=0).mean(dim=0)
+        model.load_state_dict({k: v.to(device) for k, v in avg_state.items()})
 
-    test_loss, test_metrics = validate(model, test_loader, criterion, device, metrics_calculator, epoch=0, loss_config=loss_config)
+    test_loss, test_metrics = validate(
+        model,
+        test_loader,
+        criterion,
+        device,
+        metrics_calculator,
+        epoch=0,
+        loss_config=loss_config,
+        threshold=eval_threshold,
+        tta=eval_tta,
+        tta_modes=eval_tta_modes
+    )
 
     model.eval()
     all_true = []
@@ -1155,10 +1422,16 @@ def main(args=None):
     all_prob = []
     with torch.no_grad():
         for x_sat, x_ref, targets in test_loader:
-            outputs = model(x_sat.to(device), x_ref.to(device))
+            outputs = _forward_with_tta(
+                model,
+                x_sat.to(device),
+                x_ref.to(device),
+                tta=eval_tta,
+                tta_modes=eval_tta_modes
+            )
             if outputs.size(1) == 1:
                 probs = torch.sigmoid(outputs)
-                predicted = (probs > 0.5).int().squeeze()
+                predicted = (probs > eval_threshold).int().squeeze()
                 
                 prob_numpy = probs.squeeze().cpu().numpy()
                 pred_numpy = predicted.cpu().numpy()
@@ -1216,7 +1489,7 @@ def main(args=None):
     dense_stride = int(vis_cfg.get('dense_stride', 4))
     dense_batch_size = int(vis_cfg.get('dense_batch_size', batch_size))
     dense_num_workers = int(vis_cfg.get('dense_num_workers', num_workers))
-    overlay_threshold = float(vis_cfg.get('probability_threshold', vis_cfg.get('ore_probability_threshold', 0.6)))
+    overlay_threshold = float(vis_cfg.get('probability_threshold', vis_cfg.get('ore_probability_threshold', 0.5)))
     max_dense_points = int(vis_cfg.get('max_dense_points', 120000))
     dense_stride = max(1, dense_stride)
     image_h, image_w = image_cube.shape[:2]
@@ -1252,7 +1525,10 @@ def main(args=None):
         batch_size=dense_batch_size,
         num_workers=dense_num_workers,
         image_shape=(image_h, image_w),
-        rich_class_index=target_class_index
+        rich_class_index=target_class_index,
+        threshold=overlay_threshold,
+        tta=bool(vis_cfg.get('tta_enabled', eval_tta)),
+        tta_modes=tuple(vis_cfg.get('tta_modes')) if isinstance(vis_cfg.get('tta_modes', None), (list, tuple)) and len(vis_cfg.get('tta_modes')) > 0 else eval_tta_modes
     )
     dense_pred_map_filled = dense_pred_map.copy()
     dense_pred_map_filled[dense_pred_map_filled < 0] = int(label_schema['background_class_index'])
@@ -1269,7 +1545,9 @@ def main(args=None):
         prediction_map=dense_pred_map_filled,
         class_names=class_names,
         save_name='prediction_map_dense.png',
-        title=f'空间预测结果图 (stride={dense_stride})'
+        title=f'空间预测结果图 (stride={dense_stride})',
+        gray_image=gray_image,
+        target_class_idx=target_class_index
     )
     visualizer.plot_probability_heatmap(
         probability_map=rich_prob_for_visual,
@@ -1289,7 +1567,8 @@ def main(args=None):
         probability_map=rich_prob_for_visual,
         threshold=overlay_threshold,
         save_name='ore_potential_overlay.png',
-        title='高置信度靶区叠加图'
+        title='高置信度靶区叠加图',
+        overlay_layer_save_name='ore_potential_overlay_layer.png'
     )
 
     target_class_idx = int(label_schema.get('target_class_index', 1))
@@ -1300,6 +1579,16 @@ def main(args=None):
     background_probs = dense_rich_prob_map[gt_background_mask]
 
     if target_probs.size > 0 and background_probs.size > 0:
+        visualizer.plot_error_spatial_map(
+            prediction_map=dense_pred_map_filled,
+            ground_truth=mapped_ground_truth,
+            target_class_idx=target_class_idx,
+            background_class_idx=background_class_idx,
+            class_names=class_names,
+            save_name='error_spatial_map.png',
+            title='TP/FP/FN/TN 空间错误类型分布图',
+            gray_image=gray_image
+        )
         visualizer.plot_probability_histogram(
             background_probs=background_probs,
             target_probs=target_probs,
@@ -1308,13 +1597,16 @@ def main(args=None):
         )
 
         thresholds = np.linspace(0.0, 1.0, 101)
+        # 仅在实际完成推理的采样像元上评估阈值曲线，
+        # 避免把 stride 未覆盖区域误当作 0 概率负样本。
+        sampled_eval_mask = dense_confidence_map > 0
         recalls = []
         precisions = []
         for thr in thresholds:
-            pred_pos = dense_rich_prob_map >= thr
-            tp = np.logical_and(pred_pos, gt_target_mask).sum()
-            fn = np.logical_and(~pred_pos, gt_target_mask).sum()
-            fp = np.logical_and(pred_pos, gt_background_mask).sum()
+            pred_pos = (dense_rich_prob_map >= thr) & sampled_eval_mask
+            tp = np.logical_and(pred_pos, gt_target_mask & sampled_eval_mask).sum()
+            fn = np.logical_and(~pred_pos, gt_target_mask & sampled_eval_mask).sum()
+            fp = np.logical_and(pred_pos, gt_background_mask & sampled_eval_mask).sum()
             recall = tp / (tp + fn + 1e-8)
             precision = tp / (tp + fp + 1e-8)
             recalls.append(recall)

@@ -13,7 +13,7 @@ training:
   learning_rate: 0.001
   weight_decay: 0.0001
   l1_regularization: 0.0
-  num_epochs: 20
+  num_epochs: 200
   early_stopping_patience: 8
   train_ratio: 0.7
   val_ratio: 0.1
@@ -26,13 +26,23 @@ training:
   hnm_weight: 0.2
   separation_weight: 0.2
   separation_margin: 0.06
+  boost:
+    enabled: true
+    use_ema: true
+    use_swa: true
+    use_mixup: true
+    use_cutmix: true
+    use_cosine_lr: true
+    eval_threshold: 0.5
+    eval_tta: true
+    tta_modes: [none, flip_h, flip_v, flip_hv]
 
 # 数据配置
 data:
   image_path: "D:/Grp_data/Air-Ground_Spectral-Spatial_CNN/3_model/GF5A_AHSI_E89.3_N38.7_20240126_experiment.tif"
   ground_truth_path: "D:/Grp_data/Air-Ground_Spectral-Spatial_CNN/3_model/pseudo_label_balance_refined_final.tif"
   gsrsl_path: "D:/Grp_data/Air-Ground_Spectral-Spatial_CNN/3_model/gsrsl.npy"
-  output_dir: "D:/Grp_data/Air-Ground_Spectral-Spatial_CNN/3_model/output"
+  output_dir: "D:/Grp_data/Air-Ground_Spectral-Spatial_CNN/3_model/output_Presentation"
 
 # 数据增强配置
 augmentation:
@@ -55,4 +65,5 @@ visualization:
   dense_batch_size: 64
   dense_num_workers: 0
   probability_threshold: 0.5
+  tta_enabled: true
   max_dense_points: 120000

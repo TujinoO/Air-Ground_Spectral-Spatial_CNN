@@ -39,6 +39,17 @@ class Config:
             'hnm_weight': 0.5,
             'separation_weight': 0.5,
             'separation_margin': 0.08,
+            'boost': {
+                'enabled': False,
+                'use_ema': True,
+                'use_swa': True,
+                'use_mixup': True,
+                'use_cutmix': True,
+                'use_cosine_lr': True,
+                'eval_threshold': 0.5,
+                'eval_tta': False,
+                'tta_modes': ['none', 'flip_h', 'flip_v', 'flip_hv'],
+            },
         },
         'data': {
             'image_path': '',
@@ -61,7 +72,8 @@ class Config:
             'gpu_id': 0,
         },
         'visualization': {
-            'probability_threshold': 0.6
+            'probability_threshold': 0.6,
+            'tta_enabled': False
         }
     }
     
